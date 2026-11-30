@@ -174,6 +174,11 @@ class TestDLsite:
         assert dlsite_handler.ref_from_name(["Some Game", "rj01660384 [v2]"]) == "RJ01660384"
         assert dlsite_handler.ref_from_name(["Some Game"]) is None
 
+    def test_a_code_between_underscores_or_brackets_is_found_but_not_one_inside_a_word(self):
+        assert dlsite_handler.ref_from_name(["Game_RJ300152_v1"]) == "RJ300152"
+        assert dlsite_handler.ref_from_name(["Game [RJ01663672].zip"]) == "RJ01663672"
+        assert dlsite_handler.ref_from_name(["XRJ300152", "RJ3001521234"]) is None
+
     def test_get_reads_the_product_page_it_declares(self, monkeypatch):
         page = (
             '<meta property="og:description" content="Sweet &amp; soft">'
@@ -295,6 +300,15 @@ class TestFind:
         monkeypatch.setattr(dlsite_handler, "get", lambda ref: {"id": ref, "name": "X"} if ref == "RJ000001" else None)
         monkeypatch.setattr(dlsite_handler, "search", lambda name: pytest.fail("a code is not searched for"))
         assert providers.find(dlsite_handler, ["X RJ000001"]) == {"id": "RJ000001", "name": "X"}
+
+    def test_the_code_in_the_name_on_disk_is_used_though_the_search_names_lost_it(self, monkeypatch):
+        """The search name of "Kabopuri!! Early Stages [RJ300152].zip" has no tag: the code is in the raw name."""
+        monkeypatch.setattr(dlsite_handler, "get", lambda ref: {"id": ref, "name": "X"})
+        monkeypatch.setattr(dlsite_handler, "search", lambda name: pytest.fail("a code is not searched for"))
+        found = providers.find(
+            dlsite_handler, ["Kabopuri!! Early Stages"], ["Kabopuri!! Early Stages [RJ300152].zip", "Kabopuri!! Early Stages"]
+        )
+        assert found == {"id": "RJ300152", "name": "X"}
 
     def test_the_best_result_is_read_again_by_its_id(self, monkeypatch):
         monkeypatch.setattr(steam_handler, "search", lambda name: [{"id": 9, "name": "Other"}, {"id": 10, "name": "Shade"}])

@@ -17,7 +17,7 @@ KEY = "dlsite"
 _SITE = "https://www.dlsite.com/maniax"
 _CONFIRM_AGE = {"adultchecked": "1"}
 _ENGLISH = {"locale": "en_US"}  # the English title and text of a work, where it has them (else its Japanese ones)
-_CODE = re.compile(r"\b(RJ|RE|VJ|BJ)\d{6,8}\b", re.IGNORECASE)
+_CODE = re.compile(r"(?<![A-Za-z0-9])(RJ|RE|VJ|BJ)\d{6,8}(?!\d)", re.IGNORECASE)  # "_RJ123456_" counts too: "_" is a word character, so \b would miss it
 _SEARCH_RESULTS = 8
 _RESULT = re.compile(r'product_id/((?:RJ|RE|VJ|BJ)\d{6,8})\.html"\s+title="([^"]*)"')
 

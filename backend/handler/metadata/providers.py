@@ -37,14 +37,16 @@ def lookup(module: ModuleType, text: str) -> list[dict[str, Any]] | None:
     return [found] if found else []
 
 
-def find(module: ModuleType, names: list[str]) -> dict[str, Any] | None:
+def find(module: ModuleType, names: list[str], raw_names: list[str] | None = None) -> dict[str, Any] | None:
     """The full record of the game the names are of, or None: by its code when the name has one, else the best search
-    result (the same fuzzy match IGDB gets), read again by its id for the whole record."""
+    result (the same fuzzy match IGDB gets), read again by its id for the whole record. `raw_names` are the names as they are
+    on disk ("Game [RJ300152].zip"): the search names have lost their bracketed tags, which is where a product code usually is,
+    so the code is looked for here too (and never searched for as a title)."""
     names = [name for name in names if name]
     if not names:
         return None
     ref_from_name = getattr(module, "ref_from_name", None)
-    ref = ref_from_name(names) if ref_from_name else None
+    ref = ref_from_name([*(raw_names or []), *names]) if ref_from_name else None
     if ref:
         return module.get(ref)
 

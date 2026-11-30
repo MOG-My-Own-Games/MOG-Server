@@ -187,7 +187,7 @@ def _ask(game: Game, modules: list, refetch: bool) -> list[tuple[str, bool, dict
     def one(module) -> tuple[str, bool, dict | None] | None:
         ref = (game.provider_ids or {}).get(module.KEY) if refetch else None
         try:
-            return module.KEY, ref is None, module.get(ref) if ref is not None else providers.find(module, names)
+            return module.KEY, ref is None, module.get(ref) if ref is not None else providers.find(module, names, [game.fs_name, game.name])
         except web.Unavailable as e:  # it could not answer: no miss, and the others are not held up
             log.debug(f"{module.KEY} did not answer for {game.name!r}: {e}")
         except Exception as e:  # noqa: BLE001 - a provider that answers oddly must not stop the others, nor leave a miss behind

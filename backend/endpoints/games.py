@@ -137,6 +137,8 @@ async def import_game(user: CurrentUser, form: GameImportForm) -> GameSchema:
     claimed = False
     if form.port:
         game = next((g for g in imported if g.port == form.port), None)
+        # The client says it is this entry it holds, to be matched again as the game (a match made by the port's own name was wrong).
+        claimed = game is not None and form.claim_id == game.id
         if game is None:
             # An entry made before ports were told apart: the one the client names, else the one called like the port. Only an imported
             # game with no port is taken; saves, play time and the id stay with it.

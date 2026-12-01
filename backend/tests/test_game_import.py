@@ -110,6 +110,20 @@ def test_without_a_claim_id_the_old_entry_called_like_the_port_is_found_by_its_n
     assert found["id"] == old["id"] and found["port"] == "quiver:soh"
 
 
+def test_a_port_entry_matched_by_the_ports_own_name_is_matched_again_when_the_client_says_so(api):
+    port = api.post("/api/games/import", json={"name": "Pokopia Recomp", "port": "recomp:switch2-recomp", "title": "Pokopia"}).json()
+    db_game_handler.update_game(port["id"], {"name": "Pokopia Recomp", "igdb_id": 427397, "metadata_source": "igdb", "provider_ids": {"igdb": 427397}, "sgdb_id": 5503567})
+    api.rematched.clear()
+
+    asked = api.post("/api/games/import", json={"name": "Pokopia Recomp", "port": "recomp:switch2-recomp", "title": "Pokopia"}).json()
+    assert asked["igdb_id"] == 427397 and api.rematched == []  # asked again with no claim: the entry is only given back
+
+    again = api.post("/api/games/import", json={"name": "Pokopia Recomp", "port": "recomp:switch2-recomp", "title": "Pokopia", "claim_id": port["id"]}).json()
+
+    assert again["id"] == port["id"] and (again["name"], again["igdb_id"]) == ("Pokopia", None)
+    assert db_game_handler.get_game(port["id"]).sgdb_id is None and api.rematched == [port["id"]]
+
+
 def test_only_an_imported_game_with_no_port_is_claimed(api):
     real = db_game_handler.add_game(Game(library_id=None, fs_name="Zelda", name="Zelda", imported=False, missing_from_fs=False))
     ported = api.post("/api/games/import", json={"name": "Hookshot", "port": "quiver:hookshot"}).json()

@@ -952,3 +952,34 @@ class TestOtherProvidersNames:
 
         assert scrape_handler.refresh_game(_game(name="Dark Game", fs_name="Dark Game", provider_misses={"steam": recent}))
         assert db.update_game.call_args_list[0].args[1]["metadata_source"] == "steam"
+
+
+class TestAPortIsSearchedAsTheGameItIsAPortOf:
+    """A port named "Pokopia Recomp" is a game of its own on IGDB, and "Longshot" is another one entirely: the port's name is
+    never what the game is searched or matched by."""
+
+    def test_only_the_games_name_is_searched_for_a_port(self):
+        port = _game(name="The Legend of Zelda: Ocarina of Time", fs_name="Longshot", port="recomp:longshot")
+
+        assert scrape_handler._names(port) == ["The Legend of Zelda: Ocarina of Time"]
+        assert scrape_handler._names(_game(name="Pokopia", fs_name="Pokopia Recomp")) == ["Pokopia", "Pokopia Recomp"]  # not a port
+
+    def test_a_result_that_is_the_port_itself_is_not_the_match(self, monkeypatch):
+        port = _game(name="Pokopia", fs_name="Pokopia Recomp", port="recomp:switch2-recomp")
+        seen = []
+
+        def search(query, limit=10):
+            seen.append(query)
+            return [{"id": 427397, "name": "Pokopia Recomp"}, {"id": 5, "name": "Pokémon Pokopia"}, {"id": 6, "name": "Pokopia Recompiled"}]
+
+        monkeypatch.setattr(igdb_handler, "search_games", search)
+
+        match = scrape_handler._find_igdb(port)
+
+        assert match["id"] == 5 and set(seen) <= {"Pokopia"}
+
+    def test_a_game_that_is_not_a_port_may_match_whatever_it_is_called(self, monkeypatch):
+        game = _game(name="Pokopia Recomp", fs_name="Pokopia Recomp")
+        monkeypatch.setattr(igdb_handler, "search_games", lambda query, limit=10: [{"id": 427397, "name": "Pokopia Recomp"}])
+
+        assert scrape_handler._find_igdb(game)["id"] == 427397

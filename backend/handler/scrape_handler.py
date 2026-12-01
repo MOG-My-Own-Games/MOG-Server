@@ -116,8 +116,10 @@ def search_name(raw: str) -> str:
 
 
 def _names(game: Game) -> list[str]:
+    """What the game is searched under. A port is searched by the game's own name only: its `fs_name` is the port's, and a port
+    named so ("Pokopia Recomp") is a game of its own on some sites, which is not the one it is a port of."""
     seen: list[str] = []
-    for source in (game.name, game.fs_name):
+    for source in (game.name,) if game.port else (game.name, game.fs_name):
         for n in search_names(source):
             if n and n not in seen:
                 seen.append(n)
@@ -152,14 +154,29 @@ def _note(misses: dict[str, str], provider: str, found: bool) -> None:
         misses[provider] = datetime.now(UTC).isoformat()
 
 
+def _is_the_port(game: Game, title: str) -> bool:
+    """Whether a result named `title` is the port itself and not the game it is a port of: called as the port is, or a recomp."""
+    own = re.sub(r"[^a-z0-9]", "", (game.fs_name or "").lower())
+    squashed = re.sub(r"[^a-z0-9]", "", title.lower())
+    return bool(game.port) and (squashed == own or "recomp" in title.lower())
+
+
 def _find_igdb(game: Game) -> dict | None:
     names = _names(game)
-    return best_match(query_variants(names), names[0], igdb_handler.search_games, lambda r: r.get("name", ""))
+
+    def search(query: str) -> list[dict]:
+        return [r for r in igdb_handler.search_games(query) if not _is_the_port(game, r.get("name", ""))]
+
+    return best_match(query_variants(names), names[0], search, lambda r: r.get("name", ""))
 
 
 def _find_sgdb(game: Game) -> dict | None:
     names = _names(game)
-    return best_match(query_variants(names), names[0], sgdb_handler.search_games, lambda r: r.get("name", ""))
+
+    def search(query: str) -> list[dict]:
+        return [r for r in sgdb_handler.search_games(query) if not _is_the_port(game, r.get("name", ""))]
+
+    return best_match(query_variants(names), names[0], search, lambda r: r.get("name", ""))
 
 
 def _find_sgdb_id(game: Game) -> int | None:
@@ -187,7 +204,7 @@ def _ask(game: Game, modules: list, refetch: bool) -> list[tuple[str, bool, dict
     def one(module) -> tuple[str, bool, dict | None] | None:
         ref = (game.provider_ids or {}).get(module.KEY) if refetch else None
         try:
-            return module.KEY, ref is None, module.get(ref) if ref is not None else providers.find(module, names, [game.fs_name, game.name])
+            return module.KEY, ref is None, module.get(ref) if ref is not None else providers.find(module, names, [game.name] if game.port else [game.fs_name, game.name])
         except web.Unavailable as e:  # it could not answer: no miss, and the others are not held up
             log.debug(f"{module.KEY} did not answer for {game.name!r}: {e}")
         except Exception as e:  # noqa: BLE001 - a provider that answers oddly must not stop the others, nor leave a miss behind

@@ -45,6 +45,9 @@ class Game(BaseModel):
     sgdb_id: Mapped[int | None] = mapped_column(Integer(), default=None)
     # Which title the game is a version of, when that was decided and not told by the IGDB id (`mog:<id>`, see handler/titles.py).
     title_key: Mapped[str | None] = mapped_column(String(length=40), default=None)
+    # A port or recompilation a client has installed from an external launcher (`<launcher>:<its id>`): its own entry, a version of
+    # the original game's title (see `effective_title_key`) whose saves are not the original's. None for any other game.
+    port: Mapped[str | None] = mapped_column(String(length=200), default=None)
     # Which provider the metadata in igdb_metadata came from, and each provider's id for this game ({"igdb": 42, "vndb": 17}).
     # igdb_metadata keeps its name for every source: it holds the record of whichever match is in use.
     metadata_source: Mapped[str | None] = mapped_column(String(length=20), default=None)

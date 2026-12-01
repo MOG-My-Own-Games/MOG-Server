@@ -122,6 +122,8 @@ def _scan_library(library: Library) -> ScanResult:
     imports: dict[str, Game] = {}
     adopted: set[int] = set()
     for imported in db_game_handler.get_imported_games():
+        if imported.port:
+            continue  # a port is not the game a folder of that name holds
         imports.setdefault(import_key(imported.fs_name), imported)
         imports.setdefault(import_key(imported.name), imported)
     for fs_name in sorted(on_disk - existing.keys()):

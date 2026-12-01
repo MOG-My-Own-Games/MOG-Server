@@ -62,7 +62,18 @@ class SaveVersionSchema(BaseModel):
     size_bytes: int
     content_hash: str
     file_count: int
+    # Which port or recompilation made the files, when the client said (`SaveSource`).
+    source: dict | None = None
     created_at: UtcDatetime
+
+
+class SaveSource(BaseModel):
+    """The origin of an upload: the external launcher a port came from, the port's id there, its name and version."""
+
+    launcher: str = Field(min_length=1, max_length=40)
+    port_id: str = Field(min_length=1, max_length=200)
+    port_name: str = Field(min_length=1, max_length=200)
+    version: str = Field(default="", max_length=100)
 
 
 class SaveVersionDetailSchema(SaveVersionSchema):

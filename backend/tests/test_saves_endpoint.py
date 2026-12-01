@@ -45,11 +45,11 @@ def _register(api, uid=UID_A, hostname="desktop", **extra):
     return api.post("/api/devices/register", json={"client_uid": uid, "hostname": hostname, **extra})
 
 
-def _upload(api, device_id, files=None, trigger="quit", game_id=5):
+def _upload(api, device_id, files=None, trigger="quit", game_id=5, source=None):
     body = _zip(files or {"users/USER/Saved Games/a.sav": b"one"})
     return api.post(
         f"/api/games/{game_id}/saves",
-        params={"device_id": device_id, "trigger": trigger},
+        params={"device_id": device_id, "trigger": trigger, **({"source": source} if source else {})},
         files={"file": ("save.zip", body, "application/zip")},
     )
 
@@ -112,6 +112,39 @@ def test_the_same_content_twice_reports_nothing_new(api):
     first = _upload(api, device["id"]).json()
     again = _upload(api, device["id"]).json()
     assert again["created"] is False and again["version"]["id"] == first["version"]["id"]
+
+
+PORT = '{"launcher": "recomp", "port_id": "recompia", "port_name": "Recompia", "version": "0.21.0"}'
+
+
+def test_a_save_says_which_port_made_it_and_one_without_an_origin_has_none(api):
+    device = _register(api).json()
+
+    made = _upload(api, device["id"], source=PORT).json()["version"]
+    plain = _upload(api, device["id"], files={"users/USER/Saved Games/b.sav": b"two"}).json()["version"]
+
+    assert made["source"] == {"launcher": "recomp", "port_id": "recompia", "port_name": "Recompia", "version": "0.21.0"}
+    assert plain["source"] is None
+    listed = {v["id"]: v for d in api.get("/api/games/5/saves").json()["devices"] for v in d["versions"]}
+    assert listed[made["id"]]["source"]["port_name"] == "Recompia"
+
+
+def test_the_same_files_from_another_port_are_kept_as_their_own_version(api):
+    device = _register(api).json()
+    first = _upload(api, device["id"], source=PORT).json()
+
+    same = _upload(api, device["id"], source=PORT).json()
+    other = _upload(api, device["id"], source=PORT.replace("recompia", "pokopia")).json()
+
+    assert same["created"] is False and same["version"]["id"] == first["version"]["id"]
+    assert other["created"] is True and other["version"]["source"]["port_id"] == "pokopia"
+
+
+def test_a_malformed_source_is_refused(api):
+    device = _register(api).json()
+
+    assert _upload(api, device["id"], source="not json").status_code == 422
+    assert _upload(api, device["id"], source='{"launcher": "recomp"}').status_code == 422
 
 
 def test_each_machine_keeps_its_own_newest_versions(api):

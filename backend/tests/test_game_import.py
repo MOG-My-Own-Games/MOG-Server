@@ -45,6 +45,41 @@ def test_importing_a_game_makes_an_entry_with_no_library_a_second_machine_shares
     assert api.scraped == [body["id"]]  # not looked up twice
 
 
+def test_a_port_is_its_own_entry_matched_under_the_original_game(api):
+    original = api.post("/api/games/import", json={"name": "Pokopia"}).json()
+
+    port = api.post(
+        "/api/games/import",
+        json={"name": "Recompia", "title": "Pokemon Pokopia", "igdb_id": 4242, "port": "recomp:recompia"},
+    ).json()
+
+    assert port["id"] != original["id"]
+    assert (port["name"], port["fs_name"], port["port"], port["title_key"]) == ("Pokemon Pokopia", "Recompia", "recomp:recompia", "igdb:4242")
+    assert original["port"] is None
+
+
+def test_a_port_is_found_again_by_its_launcher_id_not_by_name(api):
+    port = api.post("/api/games/import", json={"name": "Recompia", "port": "recomp:recompia"}).json()
+    db_game_handler.update_game(port["id"], {"name": "Pokemon Pokopia"})  # what the match does to it
+
+    assert api.post("/api/games/import", json={"name": "Recompia (other machine)", "port": "recomp:recompia"}).json()["id"] == port["id"]
+    # the original game, called what the port was renamed to, is not the port
+    assert api.post("/api/games/import", json={"name": "Pokemon Pokopia"}).json()["id"] != port["id"]
+    # another launcher's port of the same name is another entry
+    assert api.post("/api/games/import", json={"name": "Recompia", "port": "quiver:recompia"}).json()["id"] != port["id"]
+
+
+def test_a_folder_named_like_a_port_does_not_take_its_entry(api, tmp_path):
+    port = api.post("/api/games/import", json={"name": "Recompia", "port": "recomp:recompia"}).json()
+    library = db_library_handler.add_library(Library(name="PC", root_path=str(tmp_path)))
+    (tmp_path / "Recompia").mkdir()
+    (tmp_path / "Recompia" / "setup.exe").write_bytes(b"MZ")
+
+    scan_library(library)
+
+    assert db_game_handler.get_game(port["id"]).imported is True
+
+
 def test_a_name_without_letters_or_digits_is_refused(api):
     assert api.post("/api/games/import", json={"name": " -- "}).status_code == 422
 

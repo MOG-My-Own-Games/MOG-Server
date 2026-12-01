@@ -33,6 +33,8 @@ def adopt_placeholders(game_id: int | None = None, db=db_game_handler) -> Game |
     that is left of `game_id`, or None when it was not merged. `db` is the games handler the caller works with."""
     placeholders = {}
     for imported in db.get_imported_games():
+        if imported.port:
+            continue  # a port is not the game a folder of that name holds
         placeholders.setdefault(import_key(imported.name), imported)
     if not placeholders:
         return None

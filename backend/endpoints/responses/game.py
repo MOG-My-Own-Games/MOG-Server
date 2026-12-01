@@ -40,6 +40,8 @@ class GameSchema(BaseModel):
     missing_from_fs: bool = False
     # Added by a client to sync its saves, with no folder in any library: it has never had files here.
     imported: bool = False
+    # `<launcher>:<id>` of a port or recompilation added from an external launcher (its saves say which port made them).
+    port: str | None = None
     # Gone from disk, but some user still has saves of it, so it is kept (not "missing").
     saves_only: bool = False
     # The folder holds add-ons (mods, DLC, ...) and nothing that installs the base game.
@@ -188,6 +190,13 @@ class GameImportForm(BaseModel):
     name: str = Field(min_length=1, max_length=400)
     # The library the game is listed under. Nothing is written into the library's folder: the game is only filed there.
     library_id: int | None = None
+    # A port or recompilation of another game, added from an external launcher: `<launcher>:<its id>` (`recomp:recompia`). It is its
+    # own entry (what its saves hang off) and a version of the original game's title, so `title` or `igdb_id` say which game it is
+    # a port of; the entry keeps the port's own `name` as its folder name.
+    port: str | None = Field(default=None, min_length=3, max_length=200, pattern=r"^[a-z0-9_-]+:\S.*$")
+    # The original game's name, to match it with its metadata instead of the port's name.
+    title: str | None = Field(default=None, min_length=1, max_length=400)
+    igdb_id: int | None = Field(default=None, ge=1)
 
 
 class LibraryCreateForm(BaseModel):

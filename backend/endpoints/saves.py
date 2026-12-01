@@ -11,6 +11,7 @@ from endpoints.responses.save import (
     DeviceSchema,
     GameSavesSchema,
     SavePathsForm,
+    SaveSource,
     SaveUploadSchema,
     SaveVersionDetailSchema,
     SaveVersionSchema,
@@ -30,6 +31,16 @@ from utils.archive_safety import ArchiveError
 router = APIRouter(tags=["saves"])
 
 Trigger = Literal["launch", "quit", "manual", "uninstall", "sync", "import"]
+
+
+def _parse_source(raw: str | None) -> dict | None:
+    """The origin a client sent, checked; a malformed one is refused rather than stored."""
+    if not raw:
+        return None
+    try:
+        return SaveSource.model_validate_json(raw).model_dump()
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Invalid save source") from e
 
 
 def _visible_game(user: User, game_id: int) -> Game:
@@ -94,10 +105,13 @@ async def upload_game_saves(
     device_id: Annotated[int, Query(ge=1)],
     file: UploadFile,
     trigger: Trigger = "manual",
+    source: Annotated[str | None, Query(max_length=1000)] = None,
 ) -> SaveUploadSchema:
-    """Store a zip of a game's save files as the newest version of one of the user's devices."""
+    """Store a zip of a game's save files as the newest version of one of the user's devices. `source` (a JSON `SaveSource`) says
+    which port or recompilation made the files, so a restore can warn about saves from another one."""
     game = _visible_game(user, id)
     device = _own_device(user, device_id)
+    origin = _parse_source(source)
     try:
         incoming = await receive_upload(file)
     except UploadTooLarge as e:
@@ -106,7 +120,7 @@ async def upload_game_saves(
         ) from e
     try:
         version, created = await run_on_saves_channel(
-            store_version, user.id, id, device_id, trigger, incoming, titles.version_ids(game, user)
+            store_version, user.id, id, device_id, trigger, incoming, titles.version_ids(game, user), origin
         )
     except ArchiveError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)) from e

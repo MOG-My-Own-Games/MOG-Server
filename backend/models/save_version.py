@@ -11,7 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from models.base import BaseModel
 from utils.database import CustomJSON
 
-TRIGGERS = ("launch", "quit", "manual", "uninstall", "sync")
+TRIGGERS = ("launch", "quit", "manual", "uninstall", "sync", "import")
 TRIGGER_MAX_LENGTH = 16
 # Entries kept in `manifest`; file_count holds the real total.
 MANIFEST_MAX_ENTRIES = 1000
@@ -33,6 +33,9 @@ class SaveVersion(BaseModel):
     content_hash: Mapped[str] = mapped_column(String(length=64))
     file_count: Mapped[int] = mapped_column(Integer())
     manifest: Mapped[list[dict[str, Any]]] = mapped_column(CustomJSON(), default=list)
+    # Which port or recompilation made the files (`{launcher, port_id, port_name, version}`), when the client said: saves of
+    # different ports may not be compatible with each other or with the original game. None for a game with no such origin.
+    source: Mapped[dict[str, Any] | None] = mapped_column(CustomJSON(), default=None)
 
     def __repr__(self) -> str:
         return f"SaveVersion({self.id} game={self.game_id} device={self.device_id})"

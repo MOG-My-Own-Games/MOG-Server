@@ -127,21 +127,27 @@ async def import_game(user: CurrentUser, form: GameImportForm) -> GameSchema:
         library = db_library_handler.get_library(form.library_id)
         if library is None or (not user.is_admin and library.id in user.hidden_library_ids):
             raise HTTPException(status_code=404, detail="Library not found")
+    # A port is found by its launcher's id (its name is changed by the match with the original game); a game that is not one never
+    # takes a port's entry, whatever the two are called.
     game = next(
         (
             g
             for g in db_game_handler.get_imported_games()
-            if key in (import_key(g.fs_name), import_key(g.name))
+            if (g.port == form.port if form.port else not g.port and key in (import_key(g.fs_name), import_key(g.name)))
             and (user.is_admin or g.library_id not in user.hidden_library_ids)
         ),
         None,
     )
     if game is None:
+        title = " ".join((form.title or "").split())
         game = db_game_handler.add_game(
             Game(
                 library_id=form.library_id,
                 fs_name=name[:FS_NAME_MAX_LENGTH],
-                name=name,
+                # The port is matched under the original game's name, so it is a version of that title; its own name stays in fs_name.
+                name=title if form.port and title else name,
+                igdb_id=form.igdb_id if form.port else None,
+                port=form.port,
                 imported=True,
                 missing_from_fs=True,
             )

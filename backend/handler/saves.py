@@ -101,13 +101,20 @@ def _drop_covered(source: Path, rules: list[str], target: Path, keep: list[str] 
 
 
 def store_version(
-    user_id: int, game_id: int, device_id: int, trigger: str, incoming: Path, title_ids: list[int] | None = None
+    user_id: int,
+    game_id: int,
+    device_id: int,
+    trigger: str,
+    incoming: Path,
+    title_ids: list[int] | None = None,
+    source: dict | None = None,
 ) -> tuple[SaveVersion, bool]:
     """Validate and file an uploaded archive; returns (version, created).
 
     An archive with the same content as the device's newest version is not stored again: the
     existing row comes back with created=False. That version is the newest of any version of the title (`title_ids`), so the
-    same files are not kept twice because two versions saved them. Afterwards only the newest `keep_versions()` of this game
+    same files are not kept twice because two versions saved them, unless another port made them (`source`: the same files from a
+    different origin say something the first did not). Afterwards only the newest `keep_versions()` of this game
     stay. Raises ArchiveError (and discards the upload) when the archive is not acceptable."""
     try:
         info = inspect_archive(incoming)
@@ -128,7 +135,7 @@ def store_version(
         incoming.unlink(missing_ok=True)
         raise
     latest = db_saves_handler.get_latest_of_games(user_id, title_ids or [game_id], device_id)
-    if latest is not None and latest.content_hash == info.content_hash:
+    if latest is not None and latest.content_hash == info.content_hash and (latest.source or None) == (source or None):
         log.debug(f"Saves: game {game_id} device {device_id} upload identical to version {latest.id}, not stored")
         incoming.unlink(missing_ok=True)
         return latest, False
@@ -150,6 +157,7 @@ def store_version(
             content_hash=info.content_hash,
             file_count=info.file_count,
             manifest=[{"path": p, "size": s} for p, s in info.files[:MANIFEST_MAX_ENTRIES]],
+            source=source or None,
         )
     )
     for stale in db_saves_handler.delete_beyond_newest(

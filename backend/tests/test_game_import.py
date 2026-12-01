@@ -17,14 +17,16 @@ from models.library import Library
 @pytest.fixture
 def api(db, monkeypatch):
     """The games router on a minimal app, signed in as a plain user; the scrape is recorded, not run."""
-    scraped = []
+    scraped, rematched = [], []
     monkeypatch.setattr(games_endpoints, "scrape_imported_in_background", scraped.append)
+    monkeypatch.setattr(games_endpoints, "rematch_imported_in_background", rematched.append)
     app = FastAPI()
     app.include_router(games_endpoints.router, prefix="/api")
     user = SimpleNamespace(id=1, is_admin=False, hidden_library_ids=[])
     app.dependency_overrides[get_current_user] = lambda: user
     client = TestClient(app)
     client.scraped = scraped
+    client.rematched = rematched
     return client
 
 
@@ -67,6 +69,56 @@ def test_a_port_is_found_again_by_its_launcher_id_not_by_name(api):
     assert api.post("/api/games/import", json={"name": "Pokemon Pokopia"}).json()["id"] != port["id"]
     # another launcher's port of the same name is another entry
     assert api.post("/api/games/import", json={"name": "Recompia", "port": "quiver:recompia"}).json()["id"] != port["id"]
+
+
+def _old_entry(api, name="Ship of Harkinian", igdb_id=194694):
+    """What an older client made for a port: an imported game named by the port and matched with it."""
+    game = api.post("/api/games/import", json={"name": name}).json()
+    db_game_handler.update_game(game["id"], {"igdb_id": igdb_id, "metadata_source": "igdb", "provider_ids": {"igdb": igdb_id, "steam": 5}, "sgdb_id": 9})
+    api.scraped.clear()
+    return game
+
+
+def test_an_entry_made_before_ports_is_claimed_and_becomes_the_original_game(api):
+    old = _old_entry(api)
+
+    claimed = api.post(
+        "/api/games/import",
+        json={"name": "Hookshot", "port": "quiver:github:notrexed/hookshot", "title": "The Legend of Zelda: Ocarina of Time", "igdb_id": 405460, "claim_id": old["id"]},
+    ).json()
+
+    assert claimed["id"] == old["id"] and len(api.get("/api/games").json()) == 1  # the entry, with its saves, not a second one
+    assert (claimed["name"], claimed["port"], claimed["title_key"]) == ("The Legend of Zelda: Ocarina of Time", "quiver:github:notrexed/hookshot", "igdb:405460")
+    game = db_game_handler.get_game(old["id"])
+    assert (game.metadata_source, game.provider_ids, game.sgdb_id, game.fs_name) == (None, {}, None, "Ship of Harkinian")
+    assert api.rematched == [old["id"]] and api.scraped == []
+
+
+def test_a_claim_without_the_igdb_id_has_the_title_searched_by_name(api):
+    old = _old_entry(api)
+
+    claimed = api.post("/api/games/import", json={"name": "Hookshot", "port": "quiver:hookshot", "title": "Ocarina of Time", "claim_id": old["id"]}).json()
+
+    assert claimed["name"] == "Ocarina of Time" and db_game_handler.get_game(old["id"]).igdb_id is None
+
+
+def test_without_a_claim_id_the_old_entry_called_like_the_port_is_found_by_its_name(api):
+    old = _old_entry(api, name="Ship of Harkinian")
+
+    found = api.post("/api/games/import", json={"name": "Ship of Harkinian", "port": "quiver:soh", "title": "Ocarina of Time"}).json()
+
+    assert found["id"] == old["id"] and found["port"] == "quiver:soh"
+
+
+def test_only_an_imported_game_with_no_port_is_claimed(api):
+    real = db_game_handler.add_game(Game(library_id=None, fs_name="Zelda", name="Zelda", imported=False, missing_from_fs=False))
+    ported = api.post("/api/games/import", json={"name": "Hookshot", "port": "quiver:hookshot"}).json()
+
+    other = api.post("/api/games/import", json={"name": "Longshot", "port": "quiver:longshot", "claim_id": real.id}).json()
+    again = api.post("/api/games/import", json={"name": "Hookshot 2", "port": "quiver:hookshot2", "claim_id": ported["id"]}).json()
+
+    assert other["id"] not in (real.id, ported["id"]) and again["id"] not in (ported["id"],)  # a game with files, or already a port, stays
+    assert db_game_handler.get_game(real.id).port is None and db_game_handler.get_game(ported["id"]).port == "quiver:hookshot"
 
 
 def test_a_folder_named_like_a_port_does_not_take_its_entry(api, tmp_path):

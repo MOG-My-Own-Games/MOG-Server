@@ -706,6 +706,21 @@ def scrape_imported_in_background(game_id: int) -> None:
     threading.Thread(target=run, daemon=True, name=f"scrape-import-{game_id}").start()
 
 
+def rematch_imported_in_background(game_id: int) -> None:
+    """After a claim (see `endpoints.games.import_game`): fetch the metadata and cover of the game the entry is now, not of what it was
+    matched with before."""
+
+    def run() -> None:
+        try:
+            game = db_game_handler.get_game(game_id)
+            if game is not None:
+                refresh_game(game, rematch_cover=True)
+        except Exception as e:  # noqa: BLE001 - the entry is usable without it
+            log.warning(f"Rematch of the imported game {game_id} failed: {e}")
+
+    threading.Thread(target=run, daemon=True, name=f"rematch-import-{game_id}").start()
+
+
 def scrape_and_announce(library: Library, new_games: tuple[tuple[int, str], ...]) -> None:
     """After a scan: match the games it added, then tell the users about them under the names the match found.
     A pass already running for the library is waited for, so the games are named by it, not by their folders."""

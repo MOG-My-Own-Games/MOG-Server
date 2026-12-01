@@ -28,8 +28,9 @@ from handler.notifications import notify_mod_downloaded, notify_mod_zipped
 from handler.saves import purge_game
 from handler.sizes import game_sizes
 from handler.scan_handler import import_key
-from handler.scrape_handler import promote_source, refresh_game, remove_match, scrape_imported_in_background, search_name, set_match, set_sgdb_game
-from models.game import FS_NAME_MAX_LENGTH, Game
+from handler.scrape_handler import promote_source, refresh_game, remove_match, rematch_imported_in_background, scrape_imported_in_background, search_name, set_match, set_sgdb_game
+from logger.logger import log
+from models.game import FS_NAME_MAX_LENGTH, NAME_MAX_LENGTH, Game
 from models.install_session import InstallSessionState
 from starlette.concurrency import run_in_threadpool
 from utils.image_cache import COVER_MAX_HEIGHT, cached_image, cached_local, media_type
@@ -129,17 +130,47 @@ async def import_game(user: CurrentUser, form: GameImportForm) -> GameSchema:
             raise HTTPException(status_code=404, detail="Library not found")
     # A port is found by its launcher's id (its name is changed by the match with the original game); a game that is not one never
     # takes a port's entry, whatever the two are called.
-    game = next(
-        (
-            g
-            for g in db_game_handler.get_imported_games()
-            if (g.port == form.port if form.port else not g.port and key in (import_key(g.fs_name), import_key(g.name)))
-            and (user.is_admin or g.library_id not in user.hidden_library_ids)
-        ),
-        None,
-    )
-    if game is None:
-        title = " ".join((form.title or "").split())
+    imported = [
+        g for g in db_game_handler.get_imported_games() if user.is_admin or g.library_id not in user.hidden_library_ids
+    ]
+    title = " ".join((form.title or "").split())
+    claimed = False
+    if form.port:
+        game = next((g for g in imported if g.port == form.port), None)
+        if game is None:
+            # An entry made before ports were told apart: the one the client names, else the one called like the port. Only an imported
+            # game with no port is taken; saves, play time and the id stay with it.
+            game = next(
+                (
+                    g
+                    for g in imported
+                    if not g.port
+                    and (g.id == form.claim_id if form.claim_id else key in (import_key(g.fs_name), import_key(g.name)))
+                ),
+                None,
+            )
+            claimed = game is not None
+    else:
+        game = next((g for g in imported if not g.port and key in (import_key(g.fs_name), import_key(g.name))), None)
+    if claimed:
+        # It is the original game's now: matched again as that, not as the port it was named by.
+        db_game_handler.update_game(
+            game.id,
+            {
+                "port": form.port,
+                **({"name": title[:NAME_MAX_LENGTH]} if title else {}),
+                "title_key": None,
+                "igdb_id": form.igdb_id,
+                "igdb_metadata": {},
+                "metadata_source": None,
+                "provider_ids": {},
+                "provider_misses": {},
+                "sgdb_id": None,
+            },
+        )
+        log.info(f"Imported game #{game.id} ({game.name}) is the port {form.port} of {title or name}: matched again as that game")
+        rematch_imported_in_background(game.id)
+    elif game is None:
         game = db_game_handler.add_game(
             Game(
                 library_id=form.library_id,

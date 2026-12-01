@@ -197,6 +197,9 @@ class GameImportForm(BaseModel):
     # The original game's name, to match it with its metadata instead of the port's name.
     title: str | None = Field(default=None, min_length=1, max_length=400)
     igdb_id: int | None = Field(default=None, ge=1)
+    # An entry this client already has for the game, made before ports were told apart (named by the port, matched with it): with a
+    # `port` it is taken over instead of making a second entry, so its saves stay and it becomes the original game's.
+    claim_id: int | None = Field(default=None, ge=1)
 
 
 class LibraryCreateForm(BaseModel):

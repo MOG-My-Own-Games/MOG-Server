@@ -88,6 +88,7 @@ from utils.install_cache import (
     clear_session_cache,
     dir_size_bytes,
     purge_superseded_sessions,
+    refresh_expiry,
     resolve_expires_at,
     session_cache_dir,
 )
@@ -507,6 +508,7 @@ async def get_install_stream_manifest(
         if final_entries is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
         live_entries = live_view_of_final_manifest(final_entries)
+        refresh_expiry(session)  # a finished cache that a client installs from: its time starts over
 
     return InstallStreamManifestSchema(
         game_id=id,
@@ -626,6 +628,7 @@ async def get_install_files(
     entries = read_manifest(session_cache_dir(session.id))
     if entries is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    refresh_expiry(session)
     return InstallFilesSchema(
         game_id=id, files=[InstallFileSchema(path=e.path, size_bytes=e.size_bytes, sha1=e.sha1) for e in entries]
     )
@@ -659,6 +662,7 @@ async def download_install_zip(
     entries = read_manifest(session_cache_dir(session.id))
     if not entries:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    refresh_expiry(session)
 
     cache_dir = session_cache_dir(session.id)
     tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)

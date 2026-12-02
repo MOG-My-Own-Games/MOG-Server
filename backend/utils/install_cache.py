@@ -47,6 +47,28 @@ def resolve_expires_at(ttl_seconds: int | None) -> datetime | None:
     return datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
 
 
+# An expiry already this far ahead is left as it is, so a client that asks again and again does not write it every time.
+REFRESH_MIN_GAIN = timedelta(hours=1)
+
+
+def refresh_expiry(session) -> None:
+    """A client asked to install from this cache: its time starts over from the default TTL in force now, as if it had been
+    installed again, so a game that is being installed again and again is not deleted under whoever wants it. A cache that never
+    expires stays so, one that is not finished is left alone (its install sets its own expiry), and an expiry is never made sooner.
+    With a default of 0 (never) the cache becomes one that never expires, as a new install would."""
+    from handler.database import db_install_session_handler
+    from models.install_session import InstallSessionState
+
+    if session.state != InstallSessionState.DONE or session.expires_at is None:
+        return
+    renewed = resolve_expires_at(None)
+    current = session.expires_at if session.expires_at.tzinfo else session.expires_at.replace(tzinfo=timezone.utc)  # SQLite drops the zone
+    if renewed is not None and renewed - current < REFRESH_MIN_GAIN:
+        return
+    db_install_session_handler.update_session(session.id, {"expires_at": renewed})
+    log.debug(f"Install cache {session.id}: asked for, its expiry is {renewed.isoformat() if renewed else 'never'} now")
+
+
 def apply_default_ttl() -> int:
     """Put the default TTL on the caches that never expire. A default of 0 leaves them be."""
     from handler.database import db_install_session_handler

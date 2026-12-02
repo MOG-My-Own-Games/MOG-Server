@@ -87,3 +87,84 @@ def test_the_listing_carries_each_expiry(seeded, monkeypatch, tmp_path):
 
     assert entries[0].expires_at.tzinfo is not None
     assert entries[1].expires_at is None
+
+
+# --- a client that installs from a cache starts its time over ---
+
+
+def _manifest_in_cache(monkeypatch, tmp_path, session_id):
+    """A finished cache with a manifest, so the endpoints that list it answer."""
+    from handler.install import manifest as manifest_module
+
+    cache = tmp_path / str(session_id)
+    cache.mkdir()
+    monkeypatch.setattr(install, "session_cache_dir", lambda i: cache)
+    monkeypatch.setattr(install, "read_manifest", lambda d: [SimpleNamespace(path="a.bin", size_bytes=1, sha1="x")])
+    monkeypatch.setattr(install, "read_live_manifest", lambda d: None)
+    monkeypatch.setattr(install, "live_view_of_final_manifest", lambda entries: {})
+    monkeypatch.setattr(install, "read_live_removed", lambda d: [])
+    return manifest_module
+
+
+def _ask(call, session_id):
+    return asyncio.run(call(SimpleNamespace(id=1, is_admin=False, hidden_library_ids=[]), 5, session_id=session_id))
+
+
+def test_listing_the_files_of_a_finished_cache_gives_it_the_default_ttl_again(seeded, monkeypatch, tmp_path):
+    _manifest_in_cache(monkeypatch, tmp_path, 1)
+    db_settings_handler.update_settings({"install_cache_ttl_days": 7})
+    session = _session(5, datetime.now(timezone.utc) + 1 * DAY)
+
+    _ask(install.get_install_files, session.id)
+
+    assert abs(_expiry(session.id).replace(tzinfo=timezone.utc) - (datetime.now(timezone.utc) + 7 * DAY)) < timedelta(minutes=1)
+
+
+def test_the_stream_listing_of_a_finished_cache_does_too_and_the_one_of_a_running_install_does_not(seeded, monkeypatch, tmp_path):
+    _manifest_in_cache(monkeypatch, tmp_path, 1)
+    db_settings_handler.update_settings({"install_cache_ttl_days": 7})
+    done = _session(5, datetime.now(timezone.utc) + 1 * DAY)
+    running = _session(5, datetime.now(timezone.utc) + 1 * DAY, state=InstallSessionState.STREAMING)
+    soon = _expiry(running.id)
+
+    _ask(install.get_install_stream_manifest, done.id)
+    _ask(install.get_install_stream_manifest, running.id)
+
+    assert _expiry(done.id).replace(tzinfo=timezone.utc) > datetime.now(timezone.utc) + 6 * DAY
+    assert _expiry(running.id) == soon
+
+
+def test_a_cache_that_never_expires_stays_so_and_an_expiry_is_never_made_sooner(seeded, monkeypatch, tmp_path):
+    _manifest_in_cache(monkeypatch, tmp_path, 1)
+    db_settings_handler.update_settings({"install_cache_ttl_days": 7})
+    never = _session(5)
+    far = _session(5, datetime.now(timezone.utc) + 30 * DAY)
+    far_before = _expiry(far.id)
+
+    _ask(install.get_install_files, never.id)
+    _ask(install.get_install_files, far.id)
+
+    assert _expiry(never.id) is None
+    assert _expiry(far.id) == far_before  # the 30 days it had are more than the 7 a new install would give
+
+
+def test_with_a_default_of_never_the_cache_becomes_one_that_never_expires(seeded, monkeypatch, tmp_path):
+    _manifest_in_cache(monkeypatch, tmp_path, 1)
+    db_settings_handler.update_settings({"install_cache_ttl_days": 0})
+    dated = _session(5, datetime.now(timezone.utc) + 2 * DAY)
+
+    _ask(install.get_install_files, dated.id)
+
+    assert _expiry(dated.id) is None
+
+
+def test_asking_again_right_away_does_not_write_the_expiry_again(seeded, monkeypatch, tmp_path):
+    _manifest_in_cache(monkeypatch, tmp_path, 1)
+    db_settings_handler.update_settings({"install_cache_ttl_days": 7})
+    session = _session(5, datetime.now(timezone.utc) + 1 * DAY)
+
+    _ask(install.get_install_files, session.id)
+    first = _expiry(session.id)
+    _ask(install.get_install_files, session.id)
+
+    assert _expiry(session.id) == first  # less than an hour more would be gained: left as it is

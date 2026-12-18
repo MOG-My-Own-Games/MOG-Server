@@ -2,6 +2,8 @@
 
 # MOG Server
 
+**[Official website: mog-my-own-games.github.io](https://mog-my-own-games.github.io/)**
+
 Self-hosted scan + scrape + sandboxed install for a personal PC game library.
 Part of [MOG - My Own Games](https://github.com/MOG-My-Own-Games). See the
 org profile for the project's scope and philosophy.
